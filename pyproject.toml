@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bioctrl"
+version = "0.2.0"
+description = "AI-guided control of multicellular bioelectric patterns: full electrodiffusion physics, differentiable simulation, calibration, omics priors, robust and closed-loop control, validation against Vmem imaging"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.22", "scipy>=1.12", "jax>=0.4.20", "pandas>=1.5"]
+keywords = ["bioelectricity", "membrane potential", "gap junctions", "ion channels", "connexins", "electrodiffusion", "JAX", "optimal control", "Bayesian optimization", "single-cell RNA-seq", "BETSE", "SBML"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.5"]
+ml = ["scikit-learn>=1.3", "SALib>=1.4"]
+imaging = ["scikit-image>=0.21", "pillow>=9"]
+omics = ["anndata>=0.9", "scanpy>=1.9"]
+interop = ["pyyaml>=6", "python-libsbml>=5.20"]
+all = ["bioctrl[plot,ml,imaging,omics,interop]"]
+dev = ["bioctrl[all]", "pytest>=7", "libroadrunner>=2.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
