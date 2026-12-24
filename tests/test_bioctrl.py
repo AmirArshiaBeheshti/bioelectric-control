@@ -166,3 +166,13 @@ def test_monte_carlo_and_sensitivity(tissue):
     assert sens.accuracy.shape == (prob.dim, len(sens.factors))
     tol = sens.tolerance()
     assert tol["g_pol"][0] <= 1.0 <= tol["g_pol"][1]
+
+
+def test_small_target_cannot_pass_by_being_ignored():
+    """With a tiny target, leaving every cell polarized must not count as success."""
+    t = bc.Tissue.hexagonal(300)
+    t.add_circle_region("target", radius=1.0)
+    assert t.regions["target"].sum() < 0.05 * t.n_cells
+    prob = bc.ControlProblem(t, space=dict(bc.HOMOGENEOUS_TISSUE))
+    ev = prob.evaluate(prob.encode({**ROBUST_SOLUTION, "stim_g": 0.0})[None])
+    assert not ev.maintained[0] and ev.accuracy[0] <= 0.55

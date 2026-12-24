@@ -158,19 +158,28 @@ class ControlProblem:
 
     # ------------------------------------------------------------ scoring
     def score(self, res: SimResult, vals: dict[str, np.ndarray]):
+        """Loss, balanced accuracy at the end of the hold, and success.
+
+        Accuracy is *balanced*: the mean of the fraction of target cells that are
+        depolarized and the fraction of other cells that stay polarized, so a small
+        target cannot pass by being ignored. Success requires each of the two
+        fractions to reach ``success_accuracy`` at both mid-hold and end-hold.
+        """
         m = self.mask
-        losses, accs = [], []
+        losses, accs, oks = [], [], []
         for t in (self.t_mid, self.t_end):
             V = res.at(t)
             under = np.maximum(self.v_on - V[:, m], 0.0) / 10.0
             over = np.maximum(V[:, ~m] - self.v_off, 0.0) / 10.0
             losses.append((under ** 2).mean(1) + (over ** 2).mean(1))
-            correct = np.where(m[None, :], V > self.v_on, V < self.v_off)
-            accs.append(correct.mean(1))
+            acc_on = (V[:, m] > self.v_on).mean(1)
+            acc_off = (V[:, ~m] < self.v_off).mean(1) if (~m).any() else np.ones(V.shape[0])
+            accs.append(0.5 * (acc_on + acc_off))
+            oks.append((acc_on >= self.success_accuracy) & (acc_off >= self.success_accuracy))
         drift = np.abs(res.at(self.t_end) - res.at(self.t_mid)).mean(1) / 10.0
         dose = self._dose(vals)
         loss = 0.5 * (losses[0] + losses[1]) + 0.1 * drift + self.energy_weight * dose
-        maintained = (accs[0] >= self.success_accuracy) & (accs[1] >= self.success_accuracy)
+        maintained = oks[0] & oks[1]
         return loss, accs[1], maintained
 
     def _dose(self, vals):
