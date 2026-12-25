@@ -11,6 +11,7 @@ description or taken from the curated table below, which cites its source.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -94,9 +95,23 @@ DIRECTION_OVERRIDES = {
     ("quinidine", "GJA1"): (BLOCK, "gap-junction inhibitor"),
 }
 
-#: Words in a ChEMBL assay description that imply the compound opens or potentiates.
+#: Wording that states the compound opens or potentiates the channel. The lookbehinds
+#: matter: without them "activat" matches "inactivation", which appears in nearly every
+#: sodium-channel patch-clamp protocol, and "agonist" matches "antagonist".
+OPEN_RE = re.compile(r"(?<!in)(?<!de)activat|opener|potentiat|(?<!ant)agonist|enhanc|facilitat")
+#: Wording that states block of the channel itself.
+BLOCK_RE = re.compile(r"inhibit|block|antagonis|displac")
+#: Wording that implies a decrease without naming the channel as its object. Weaker than
+#: the two above, because "reduction in contractile tone" is the readout of a channel
+#: *opener*, and a binding constant says nothing about direction.
+WEAK_BLOCK_RE = re.compile(r"suppress|reduc|binding affinity|inactivat")
+#: ChEMBL writes "<action> of <target> ... assessed as <readout>". Only the part before
+#: the readout describes what the compound does to the channel.
+READOUT_RE = re.compile(r"\bassessed as\b|\bmeasured as\b")
+
+#: Kept for callers that inspected the old word lists; :func:`assign_direction` no
+#: longer uses them.
 OPEN_WORDS = ("activat", "opener", "potentiat", "agonist", "enhanc", "facilitat")
-#: Words that imply block; checked first because "antagonist of activation" is block.
 BLOCK_WORDS = ("inhibit", "block", "antagonis", "suppress", "reduc", "displac", "binding affinity")
 
 
@@ -183,18 +198,27 @@ class Drug:
 def assign_direction(drug_name: str, gene: str, standard_type: str, description: str):
     """Return ``(direction, evidence)`` for one ChEMBL record.
 
-    The curated table wins; then the assay description's wording; then the activity
-    type, where a binding or inhibition constant means block.
+    The curated table wins. Otherwise the description decides, read in two passes: the
+    clause before "assessed as", which says what the compound does to the channel, and
+    then the whole string. Within a pass, an explicit block beats an explicit
+    activation ("antagonist of activation" is block), and both beat a bare decrease.
+
+    Reading the clause first is what separates a channel opener from a blocker when the
+    readout happens to fall: "Activation of BK channel-mediated vasorelaxation assessed
+    as reduction in contractile tone" is an opener, though it contains "reduction".
     """
     key = (drug_name.lower().strip(), gene)
     if key in DIRECTION_OVERRIDES:
         d, why = DIRECTION_OVERRIDES[key]
         return d, f"curated: {why}"
     text = (description or "").lower()
-    if any(w in text for w in BLOCK_WORDS):
-        return BLOCK, "assay description says inhibition/block"
-    if any(w in text for w in OPEN_WORDS):
-        return OPEN, "assay description says activation/potentiation"
+    for part, where in ((READOUT_RE.split(text)[0], "on the target"), (text, "in the assay")):
+        if BLOCK_RE.search(part):
+            return BLOCK, f"block stated {where}"
+        if OPEN_RE.search(part):
+            return OPEN, f"activation stated {where}"
+        if WEAK_BLOCK_RE.search(part):
+            return BLOCK, f"decrease stated {where}"
     if (standard_type or "").upper() in ("IC50", "KI", "KD"):
         return BLOCK, f"{standard_type} implies inhibition or binding"
     return BLOCK, "assumed block (direction not stated)"

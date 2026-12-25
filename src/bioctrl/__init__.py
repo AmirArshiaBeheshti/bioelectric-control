@@ -16,7 +16,7 @@ from .tissue import Tissue
 #   bioctrl.interop     BETSE YAML import/export, SBML export
 #   bioctrl.validation  autoscale-invariant pattern statistics for Vmem imaging
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "Tissue", "Constants", "ModelParams", "SimResult", "simulate", "single_cell_fixed_points",

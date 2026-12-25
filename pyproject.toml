@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bioctrl"
-version = "0.3.0"
+version = "0.3.1"
 description = "AI-guided control of multicellular bioelectric patterns: full electrodiffusion physics, differentiable simulation, calibration, omics priors, drug screening from ChEMBL, robust and closed-loop control, validation against Vmem imaging"
 readme = "README.md"
 requires-python = ">=3.10"

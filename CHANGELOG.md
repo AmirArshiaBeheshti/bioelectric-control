@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.1
+
+### Fixed
+
+- `assign_direction` read ChEMBL assay descriptions by substring, which collided three
+  ways: `activat` matched `inactivation` (in nearly every sodium-channel patch-clamp
+  protocol), `agonist` matched `antagonist`, and `reduc` matched the falling readout of
+  a channel *opener*. Across the full ChEMBL pull this mislabelled 1,520 Nav1.7 pairs as
+  openers and 66 BK pairs as blockers. The rule now reads the clause before
+  "assessed as", which states what the compound does to the channel, and uses word
+  boundaries. No action in the published 469-drug table changes direction, so the v0.3.0
+  results are unaffected.
+
+### Added
+
+- Tests that hold the package's own hypothesis to account: a blocker's effect must grow
+  with its target's conductance share, a drug acting on another ion must not move when
+  that share is redistributed, and the ranking must not depend on the exposure time.
+- `docs/HYPOTHESIS.md` gains an audit section with the share sweep, the exposure-time
+  check and this fault.
+
 ## 0.3.0
 
 ### Added

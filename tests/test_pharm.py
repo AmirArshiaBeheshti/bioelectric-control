@@ -180,3 +180,71 @@ def test_pair_excess_is_signed_by_direction():
     r = pairs.iloc[0]
     assert r.delta_mV < 0 and np.isfinite(r.expected_mV)
     assert np.isclose(r.beyond_additive_mV, -(r.delta_mV - r.expected_mV))   # both drugs hyperpolarize
+
+
+# ------------------------------------------------- direction of action, read from wording
+@pytest.mark.parametrize("desc,want", [
+    # The readout falls while the channel opens. Reading only for "reduction" calls this
+    # BK-channel opener a blocker and flips the sign of its predicted Vmem change.
+    ("Activation of BK channel-mediated vasorelaxation activity assessed as "
+     "reduction in KCl-induced contractile tone", OPEN),
+    # "inactivation" contains "activat". Nearly every sodium-channel patch-clamp
+    # protocol says it, and none of them describes an opener.
+    ("In Vitro PX Assay: HEK293 cells stably transfected with human Nav1.7 were "
+     "recorded in whole cell voltage clamp, steady-state inactivation protocol", BLOCK),
+    ("Binding affinity to inactivated human sodium channel Nav1.7 in HEK293 cells", BLOCK),
+    # "antagonist" contains "agonist".
+    ("Antagonist activity against T-type calcium channel subunit alpha-1H assessed "
+     "as inactivation of channel current by patch clamp", BLOCK),
+    ("Inhibition of human ERG activation expressed in CHO cells by rubidium efflux", BLOCK),
+    ("Activation of human KCNQ2 channel expressed in CHO cells", OPEN),
+])
+def test_direction_is_read_from_what_happens_to_the_channel(desc, want):
+    assert assign_direction("", "X", "IC50", desc)[0] == want
+
+
+def test_curated_direction_overrides_the_wording():
+    d, why = assign_direction("Ezogabine", "KCNQ2", "IC50", "Inhibition of something")
+    assert d == OPEN and why.startswith("curated")
+
+
+# ------------------------------------------------- the hypothesis the package is built on
+def test_effect_grows_with_the_targets_conductance_share():
+    """A blocker's effect on Vmem should scale with how much of the ion's conductance
+    its target carries. This is the claim in docs/HYPOTHESIS.md; if it fails, either
+    the claim or the model is wrong."""
+    blocker = Drug("blocker", [TargetAction("KCNH2", 100.0, BLOCK, n_measurements=5)])
+    deltas = []
+    for share in (0.03, 0.10, 0.30):
+        sh = dict(SHARES, KCNH2=share, KCNQ2=0.24 - share)
+        t = screen(TissueContext(HIPSC, sh), [blocker], concentrations=(10000.0,),
+                   n_samples=12, rng=0)
+        deltas.append(float(t.delta_mV.iloc[0]))
+    assert deltas[0] < deltas[1] < deltas[2], deltas
+    assert deltas[2] > 3 * deltas[0]
+
+
+def test_a_drug_is_untouched_by_a_share_it_does_not_act_on():
+    """Control for the test above: redistributing potassium shares must not move a
+    drug that acts only on sodium."""
+    na = Drug("na blocker", [TargetAction("SCNN1A", 500.0, BLOCK, n_measurements=3)])
+    out = []
+    for share in (0.03, 0.30):
+        sh = dict(SHARES, KCNH2=share, KCNQ2=0.24 - share)
+        t = screen(TissueContext(HIPSC, sh), [na], concentrations=(10000.0,),
+                   n_samples=12, rng=0)
+        out.append(float(t.delta_mV.iloc[0]))
+    assert abs(out[0] - out[1]) < 1e-9, out
+
+
+def test_ranking_does_not_depend_on_the_exposure_time():
+    """The 30 min default is a modelling choice; the order of the hits must not be."""
+    ds = [Drug("strong", [TargetAction("KCNQ2", 500.0, BLOCK, n_measurements=4)]),
+          Drug("middling", [TargetAction("SCNN1A", 2000.0, BLOCK, n_measurements=4)]),
+          Drug("weak", [TargetAction("KCNH2", 500.0, BLOCK, n_measurements=4)])]
+    order = []
+    for secs in (300.0, 1800.0, 7200.0):
+        t = screen(CTX, ds, concentrations=(10000.0,), n_samples=12, rng=0,
+                   exposure_s=secs)
+        order.append(list(t.sort_values("delta_mV").drug))
+    assert order[0] == order[1] == order[2], order

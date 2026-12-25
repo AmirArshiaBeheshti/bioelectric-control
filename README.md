@@ -178,6 +178,8 @@ gradient control when there are hundreds of parameters (per-cell maps).
 | JAX vs NumPy fast model | 1×10⁻¹⁴ mV |
 | fast per-cell solver vs the dense Newton solver | 1×10⁻¹⁴ mV |
 | single-cell drug ranking vs the 685-cell colony | Spearman ρ = 0.96 |
+| drug effect vs its target's conductance share (sweep) | monotonic; ×26 over an ×18 share range |
+| drug ranking vs exposure time (5 min to 2 h) | Spearman ρ = 1.00 |
 | autodiff gradient vs finite difference | < 10⁻⁴ relative |
 
 ## The two model levels

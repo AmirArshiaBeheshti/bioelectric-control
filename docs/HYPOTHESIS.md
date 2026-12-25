@@ -141,6 +141,45 @@ predictions are in millivolts, and the published DiBAC protocol autoscales each 
 - Gap-junction inhibition reshaping the pattern, which would also overturn the v0.2 finding.
 - Single-cell and tissue predictions disagreeing in rank, which would mean coupling matters.
 
+## Audit of the method itself
+
+The hypothesis makes two predictions about the *method*, both of which can be checked
+without any new experiment. Both were run against the released code; `tests/test_pharm.py`
+keeps them honest.
+
+**The effect must scale with conductance share.** Raising KCNH2's share of potassium
+conductance from its measured 0.028, with the other potassium genes rescaled to
+compensate, moves every hERG blocker in the panel monotonically:
+
+| KCNH2 share | 0.028 | 0.05 | 0.10 | 0.20 | 0.35 | 0.50 |
+|---|---|---|---|---|---|---|
+| Dofetilide (hERG) | +0.50 | +0.91 | +1.88 | +4.04 | +7.99 | +13.20 |
+| Ezogabine (KCNQ2) | −4.42 | −4.33 | −4.12 | −3.71 | −3.06 | −2.47 |
+| Amiloride (SCNN1A) | −6.72 | −6.72 | −6.72 | −6.72 | −6.72 | −6.72 |
+
+Amiloride is the control: it acts on sodium, and redistributing potassium shares leaves
+it untouched to the last digit, so the sweep is not a global rescaling. Dofetilide
+overtakes ezogabine in magnitude at a share near 0.2 — the ranking inverts inside the
+range of shares real tissues span. That is the hypothesis, in the model's own terms.
+
+**The ranking must not depend on the exposure time**, which is a modelling choice. From
+5 min to 2 h the order of the viable hits is identical (Spearman ρ = 1.000 at every
+time, same top hit). The *viability flag* is not invariant, and that asymmetry matters:
+at 5 min digoxin reads as a viable +8.85 mV hit, and only by 30 min has its viable
+fraction fallen to 0.47. A short-exposure screen would have promoted gradient collapse.
+
+**A fault found in this audit.** Directions of action were assigned by substring search
+over ChEMBL assay descriptions. Three collisions were found. `activat` matches
+`inactivation`, which appears in nearly every sodium-channel patch-clamp protocol;
+`agonist` matches `antagonist`; and `reduc` matches a *falling readout* of a channel
+opener ("Activation of BK channel-mediated vasorelaxation assessed as reduction in
+contractile tone"). Across all 23,675 drug-target pairs in the ChEMBL pull, 1,520 Nav1.7
+pairs were labelled sodium-channel *openers* and 66 BK pairs were labelled blockers —
+both sign errors. **None of the 567 actions in the published 469-drug table changed
+direction**, because the majority vote over a pair's records absorbed every case, so the
+results above stand unaltered. The rule now reads the clause before "assessed as", which
+states what the compound does to the channel, and uses word boundaries.
+
 ## Limitations, stated plainly
 
 - **mRNA is not protein.** Shares come from transcript abundance, ignoring translation,
@@ -158,6 +197,14 @@ predictions are in millivolts, and the published DiBAC protocol autoscales each 
 - **No pharmacology beyond the channel.** Cytotoxicity, transcriptional effects and
   off-target biology are outside the model; the viability flag only tracks ion gradients.
 - **One cell type.** Everything is hiPSC. The method transfers; these specific hits do not.
+- **The model knows only the targets ChEMBL has measured.** Flupirtine is a Kv7 opener,
+  but its only record on an expressed target here is hERG block, so the model sees the
+  off-target and misses the drug. Riluzole is modelled as a sodium blocker, its SK
+  activation absent. A drug whose principal action is unmeasured is modelled by whatever
+  else it happens to touch.
+- **Direction of action is inferred from prose**, except for the curated table. The
+  audit above found and fixed three substring collisions; others may remain in wording
+  no one has looked at.
 
 **The output of this work is a ranked, uncertainty-aware shortlist for an experiment.
 It is not evidence that any drug does anything in a patient.**
