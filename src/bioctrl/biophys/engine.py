@@ -429,10 +429,23 @@ def _residual_fn(st: Static, free_idx: tuple):
 
 def solve_steady_state(tissue: Tissue, bio: Biophysics, state: State | None = None, V0=-40.0,
                        max_iter: int = 60, tol: float = 1e-10, relax_first: float = 0.0,
-                       frozen: tuple = ("M",), fallback_rounds: int = 6, fallback_time: float = 2000.0):
+                       frozen: tuple = ("M",), fallback_rounds: int = 6, fallback_time: float = 2000.0,
+                       independent: bool | None = None):
     """Robust steady state: damped Newton, and if it stalls, pseudo-transient continuation
     (integrate ``fallback_time`` seconds, doubling each round) followed by Newton again.
-    See :func:`_newton_steady_state` for the meaning of the arguments."""
+    See :func:`_newton_steady_state` for the meaning of the arguments.
+
+    ``independent`` solves every cell on its own, which is exact when the tissue has no
+    gap junctions and turns the one large Newton system into N small ones. It is what
+    makes large parameter sweeps (e.g. drug screens) cheap: put one parameter set per
+    cell in a tissue with no edges. Default: on when the tissue has no edges.
+    """
+    if independent is None:
+        independent = tissue.n_edges == 0 and tissue.n_cells > 1
+    if independent:
+        if tissue.n_edges:
+            raise ValueError("independent solving needs a tissue with no gap junctions")
+        return _independent_steady_state(tissue, bio, state, V0, max_iter, tol, frozen)
     s, info = _newton_steady_state(tissue, bio, state, V0, max_iter, tol, relax_first, frozen)
     rounds = 0
     s_try = state
@@ -495,3 +508,71 @@ def _newton_steady_state(tissue: Tissue, bio: Biophysics, state: State | None = 
     c = c_fixed.at[:, fi].set(jnp.exp(y[N:].reshape(N, len(free_idx))))
     m, h = _gate_inf(st, V)
     return State(V, c, m, h), {"residual": norm, "iterations": it, "converged": bool(norm < max(tol, 1e-6))}
+
+
+def _independent_steady_state(tissue: Tissue, bio: Biophysics, state, V0, max_iter, tol, frozen):
+    """Exact per-cell Newton for a tissue with no gap junctions, vectorised over cells.
+
+    Each cell's unknowns are its Vmem and the log concentrations of the free ions, so the
+    system is block diagonal; solving the blocks separately gives the same answer as the
+    dense solver at a fraction of the cost.
+    """
+    import dataclasses
+
+    comp, st = compile_model(tissue, bio)
+    s = adapt_state(state, st) if state is not None else initial_state(comp, st, bio, V0)
+    N = st.n_cells
+    free_idx = tuple(k for k, ion in enumerate(IONS) if ion not in frozen)
+    nf = len(free_idx)
+    fi = jnp.array(free_idx, dtype=int)
+    st1 = dataclasses.replace(st, n_cells=1, edges_i=(), edges_j=())
+    res1 = _residual_fn(st1, free_idx)
+    # give every per-cell array a leading cell axis over a kept length-1 cell axis, so
+    # that each vmapped slice has exactly the shape the one-cell model expects
+    percell = Compiled(P_mem=comp.P_mem[:, None, :], P_ch=comp.P_ch[:, None, :], sel=comp.sel,
+                       P_gj=comp.P_gj, gj_V0=comp.gj_V0, gj_gmin=comp.gj_gmin, gj_A=comp.gj_A,
+                       alpha=comp.alpha[:, None], c_env=comp.c_env,
+                       stim_I=comp.stim_I[:, None], stim_P=comp.stim_P[:, None])
+    in_axes = Compiled(P_mem=0, P_ch=0, sel=None, P_gj=None, gj_V0=None, gj_gmin=None, gj_A=None,
+                       alpha=0, c_env=None, stim_I=0, stim_P=0)
+
+    def one(y, cp, k0, cf):
+        return res1(y, cp, k0, cf)
+
+    f = jax.jit(jax.vmap(one, in_axes=(0, in_axes, 0, 0)))
+    jac = jax.jit(jax.vmap(jax.jacfwd(one), in_axes=(0, in_axes, 0, 0)))
+
+    K0 = (st.Cm * st.area * s.V * 1e-3 - F * st.volume * (s.c @ Z)).reshape(N, 1)
+    c_fixed = s.c.reshape(N, 1, N_ION)
+    y = jnp.concatenate([s.V.reshape(N, 1), jnp.log(s.c[:, fi])], axis=1)
+    r = f(y, percell, K0, c_fixed)
+    norm = jnp.linalg.norm(r, axis=1)
+    it = 0
+    for it in range(1, max_iter + 1):
+        J = jac(y, percell, K0, c_fixed)
+        step = jnp.linalg.solve(J, -r[:, :, None])[:, :, 0]
+        step = step.at[:, 0].set(jnp.clip(step[:, 0], -20.0, 20.0))
+        step = step.at[:, 1:].set(jnp.clip(step[:, 1:], -1.0, 1.0))
+        lam = jnp.ones((N, 1))
+        y_new, r_new, n_new = y + step, r, norm
+        for _ in range(12):            # vectorised backtracking line search
+            y_try = y + lam * step
+            r_try = f(y_try, percell, K0, c_fixed)
+            n_try = jnp.linalg.norm(r_try, axis=1)
+            good = jnp.isfinite(n_try) & (n_try < (1 - 1e-4 * lam[:, 0]) * norm)
+            y_new = jnp.where(good[:, None], y_try, y_new)
+            r_new = jnp.where(good[:, None], r_try, r_new)
+            n_new = jnp.where(good, n_try, n_new)
+            if bool(jnp.all(good)):
+                break
+            lam = jnp.where(good[:, None], lam, lam * 0.5)
+        y, r, norm = y_new, r_new, n_new
+        if float(jnp.max(norm)) < tol:
+            break
+    V = y[:, 0]
+    c = s.c.at[:, fi].set(jnp.exp(y[:, 1:]))
+    m, h = _gate_inf(st, V)
+    worst = float(jnp.max(norm))
+    return State(V, c, m, h), {"residual": worst, "iterations": it,
+                               "converged": bool(worst < max(tol, 1e-6)), "fallback_rounds": 0,
+                               "per_cell_residual": np.asarray(norm)}

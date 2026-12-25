@@ -16,6 +16,9 @@ stimulus is gone, and keep it when the biology varies from cell to cell.
 * **AI for control.** CMA-ES, differential evolution, Bayesian optimization, neural-network
   surrogates, backprop-designed stimulus maps, a learned feedback policy and model-predictive
   control.
+* **Pharmacology, from public data.** Maps approved drugs onto the model through ChEMBL
+  potencies and the tissue's own transcriptome, with uncertainty and a viability check, so a
+  drug screen comes out as a ranked shortlist for an experiment rather than a point estimate.
 * **Interoperable.** Reads and writes BETSE YAML, exports SBML (verified against libRoadRunner),
   reads AnnData, builds tissues from segmentation images and spatial transcriptomics.
 
@@ -50,6 +53,7 @@ Extras: `plot`, `ml` (scikit-learn, SALib), `imaging` (scikit-image), `omics` (a
 | More AI | `bioctrl.optimize`, `bioctrl.ai` | CMA-ES, DE, random search, robust design, GP Bayesian optimization, NN-ensemble surrogate, learned feedback policy (domain randomization), MPC |
 | Uncertainty and stability | `bioctrl.robustness`, `bioctrl.uq` | Monte Carlo, one-at-a-time tolerance, Sobol S1/ST with CIs, basins of attraction, single-cell bifurcation, full-physics hysteresis sweeps |
 | Validation | `bioctrl.validation` | autoscale-invariant pattern statistics (Moran's I, Geary's C, correlogram, correlation length, permutation null) |
+| Drugs | `bioctrl.pharm` | ChEMBL potencies + approval status, Hill pharmacodynamics, expression-weighted conductance mapping, exposure-time screening with uncertainty, viability flag, combination scoring |
 
 ## Quick start
 
@@ -76,6 +80,16 @@ print(result.accuracy)
 ```
 
 ```python
+from bioctrl.omics import conductance_shares
+from bioctrl.pharm import TissueContext, build_drug_table, screen
+
+shares = conductance_shares(adata)                            # what this tissue expresses
+drugs = build_drug_table(sorted(shares["gene"]))              # approved drugs from ChEMBL
+hits = screen(TissueContext(bio, dict(zip(shares.gene, shares.share))), drugs)
+print(hits.head())      # ranked change in Vmem, 95 % interval, viability
+```
+
+```python
 from bioctrl.interop import read_betse_config, to_sbml
 imported = read_betse_config("my_betse_sim.yaml", tissue)   # .bio, .profile_masks, .unsupported
 ```
@@ -89,6 +103,7 @@ Examples (all in `examples/`):
 | `patterns_and_closed_loop.py` | 8 min | letter / stripes / gradient; open vs closed loop |
 | `omics_hipsc.py <10x dir>` | 1 min | scRNA-seq → audit, connexin mix, variability |
 | `validate_hipsc.py <BETSE-repo>` | 30 min | real-data validation (or `--plot-only`) |
+| `drug_screen_hipsc.py` | 15 min | 469 approved drugs screened on hiPSC |
 
 ## Results
 
@@ -103,6 +118,21 @@ not. scRNA-seq of the same cells shows Cx45 co-expression and no meaningful Kv3.
 (4 % of cells). Only a model with spatially correlated channel expression and much weaker
 coupling (H4) fits all conditions (RMSE 0.084 vs 0.234). Details, testable predictions and
 limits: [docs/VALIDATION.md](docs/VALIDATION.md).
+
+### Drug screening: potency does not predict effect
+
+![drug screen](docs/drug_screen.png)
+
+469 approved small-molecule drugs, from 30,083 ChEMBL potency records, screened against a
+model built from the cells' own transcriptome. **456 of them change resting Vmem by less than
+0.5 mV**, including all 360 drugs whose only expressed target is hERG — the best-measured
+channel pharmacology in existence — because KCNH2 carries 2.8 % of these cells' K⁺ conductance.
+The two leading hits are micromolar drugs against dominant targets: ezogabine (Kv7/KCNQ2,
+−4.7 mV) and amiloride (ENaC/SCNN1A, −6.9 mV). Digoxin moves Vmem furthest but is flagged:
+above 100 nM it does so by collapsing the ion gradients, which is cytotoxicity, not control.
+
+The full hypothesis, the experiment that would settle it, and an explicit list of what not to
+believe: [docs/HYPOTHESIS.md](docs/HYPOTHESIS.md). Per-drug tables: `docs/pharm/`.
 
 ### Robust design and closed-loop control
 
@@ -146,6 +176,8 @@ gradient control when there are hundreds of parameters (per-cell maps).
 | BETSE YAML import vs hand-built preset | 0.0 mV |
 | SBML export simulated in libRoadRunner | 1×10⁻⁴ mV |
 | JAX vs NumPy fast model | 1×10⁻¹⁴ mV |
+| fast per-cell solver vs the dense Newton solver | 1×10⁻¹⁴ mV |
+| single-cell drug ranking vs the 685-cell colony | Spearman ρ = 0.96 |
 | autodiff gradient vs finite difference | < 10⁻⁴ relative |
 
 ## The two model levels
@@ -173,6 +205,9 @@ be held fixed to obtain the multi-hour quasi-steady state.
   public images.
 * Connexin gating curves are steady-state Boltzmann fits. For Cx26 and Cx32 the gating valence
   is assumed (z = 2).
+* Drug predictions map transcript abundance to conductance share, which ignores translation,
+  trafficking and single-channel differences; 354 of 469 drugs rest on a single potency record.
+  They rank candidates for an experiment and say nothing about clinical dosing.
 
 ## Citation
 
@@ -192,3 +227,7 @@ MIT. Channel kinetics are ported from BETSE (BSD-2-clause).
 نسخه فیزیک کامل الکترودیفیوژن با واحدهای واقعی دارد و مشتق‌پذیر (JAX) است. با داده‌های تصویربرداری
 واقعی Vmem و scRNA-seq سلول‌های hiPSC اعتبارسنجی شده و الگوریتم‌های بهینه‌سازی و کنترل حلقه‌بسته را
 در خود دارد. با BETSE و SBML هم سازگار است.
+
+نسخهٔ ۰٫۳ یک لایهٔ داروشناسی اضافه می‌کند: ۴۶۹ داروی تأییدشده از ChEMBL روی مدلی که از ترنسکریپتوم
+همان سلول‌ها ساخته شده غربال می‌شوند. یافتهٔ اصلی این است که قدرت دارو اثرش را پیش‌بینی نمی‌کند؛ آنچه
+تعیین‌کننده است سهم هدف از رسانایی همان بافت است. شرح کامل در `docs/HYPOTHESIS.md`.

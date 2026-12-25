@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+- `bioctrl.pharm`: approved drugs mapped onto the tissue model. ChEMBL potencies and approval
+  status (`chembl`), Hill pharmacodynamics with a direction of action and its evidence
+  (`library`), expression-weighted conductance mapping with uncertainty (`predict`), and
+  two-tier screening with combination scoring (`screen`).
+- Exposure-time screening: a drug is judged after a realistic incubation, not at infinite
+  time, with a viability flag when intracellular ions leave a physiological band. Without
+  this, a steady-state screen ranks gradient collapse as its best hit.
+- `bioctrl.omics.conductance_shares`: transcript abundance to conductance share, with pump
+  shares taken over catalytic alpha isoforms rather than diluted by accessory subunits.
+- `solve_steady_state(..., independent=True)`: exact per-cell Newton for tissues with no gap
+  junctions, vectorised over cells. 2000 parameter sets in 0.6 s, matching the dense solver
+  to 1e-14 mV, which is what makes a screen with uncertainty affordable.
+- `docs/HYPOTHESIS.md`, `examples/drug_screen_hipsc.py` and per-drug tables in `docs/pharm/`.
+
+### Fixed
+- `ControlProblem` success now requires both target and non-target cells to be correct.
+  With a small target, leaving every cell polarized used to score above the threshold.
+
+
 ## 0.2.0
 
 ### Added

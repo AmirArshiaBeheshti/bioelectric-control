@@ -1,0 +1,89 @@
+{
+ "n_drugs": 469,
+ "n_records": 30083,
+ "n_targets_queried": 26,
+ "n_cells_scrna": 1118,
+ "untreated_single_cell_mV": -36.84,
+ "share_KCNH2": 0.0277,
+ "share_KCNQ2": 0.212,
+ "share_SCNN1A": 0.3,
+ "share_ATP1A1": 0.84,
+ "share_GJA1": 0.832,
+ "n_below_half_mV": 456,
+ "herg_only_n": 360,
+ "herg_median": 0.273,
+ "herg_max": 0.501,
+ "Amiloride": {
+  "delta": -6.88,
+  "lo": -11.0,
+  "hi": -2.84,
+  "viable": 0.992,
+  "potency_nM": 776.0,
+  "targets": "SCNN1A",
+  "tier": "weak",
+  "n": 1
+ },
+ "Ezogabine": {
+  "delta": -4.71,
+  "lo": -13.9,
+  "hi": -0.43,
+  "viable": 0.983,
+  "potency_nM": 930.0,
+  "targets": "KCNQ2",
+  "tier": "strong",
+  "n": 5
+ },
+ "Digoxin": {
+  "delta": 21.04,
+  "lo": 1.99,
+  "hi": 43.92,
+  "viable": 0.517,
+  "potency_nM": 269.0,
+  "targets": "ATP1A1",
+  "tier": "strong",
+  "n": 6
+ },
+ "Tetracaine": {
+  "delta": -2.68,
+  "lo": -4.28,
+  "hi": -1.35,
+  "viable": 0.992,
+  "potency_nM": 400.0,
+  "targets": "KCNH2,SCN5A,SCN8A,SCN9A",
+  "tier": "weak",
+  "n": 1
+ },
+ "Mibefradil": {
+  "delta": -2.48,
+  "lo": -4.61,
+  "hi": -1.35,
+  "viable": 1.0,
+  "potency_nM": 153.4,
+  "targets": "CACNA1B,CACNA1H,KCNH2,SCN5A,SCN9A",
+  "tier": "weak",
+  "n": 1
+ },
+ "digoxin_viable_max_nM": 100.0,
+ "digoxin_at_100nM": 1.02,
+ "spearman_tiers": 0.964,
+ "median_tier_diff_mV": 0.42,
+ "channel_tier_diff_mV": 0.34,
+ "tiers": {
+  "weak": 354,
+  "moderate": 77,
+  "strong": 38
+ },
+ "best_pair": {
+  "name": "Ezogabine + Amiloride",
+  "delta": -11.52,
+  "expected": -11.59,
+  "beyond": -0.07
+ },
+ "gj_model": [
+  0.812,
+  0.81,
+  0.805,
+  0.802
+ ],
+ "colony_untreated_mV": -29.53
+}

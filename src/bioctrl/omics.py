@@ -211,3 +211,43 @@ def tissue_from_spatial(adata, key: str = "spatial", groupby: str | None = None,
         for g in adata.obs[groupby].unique():
             t.add_region(str(g), (adata.obs[groupby] == g).values)
     return t
+
+
+#: How a gene's expression turns into a share of a model conductance.
+#:
+#: Channels of the same ion sit in the membrane in parallel, so each carries a share
+#: of that ion's conductance in proportion to how much of it there is. A pump is not
+#: like that: its alpha subunit is the catalytic one and the beta and FXYD subunits are
+#: obligatory partners, so a drug that inhibits an alpha isoform stops the whole pump
+#: rather than a fraction of it. Shares are therefore taken over the alpha isoforms
+#: alone, and the accessory subunits, which are not what the drugs bind, are left out.
+SHARE_GROUPS = {
+    "K": ["K_leak", "Kir", "Kv", "KCa"],
+    "Na": ["Nav", "ENaC", "HCN", "TRP", "Cav"],
+    "Cl": ["Cl"],
+    "pump": ["NaK_pump"],
+    "gj": ["connexin"],
+}
+#: Genes that are obligatory partners rather than parallel units; see SHARE_GROUPS.
+ACCESSORY_SUBUNITS = {"ATP1B1", "ATP1B2", "ATP1B3", "FXYD1", "FXYD2"}
+
+
+def conductance_shares(adata, layer=None, min_detection: float = 0.05, gene_sets: dict | None = None,
+                       groups: dict | None = None) -> pd.DataFrame:
+    """Share of each model conductance carried by each expressed gene.
+
+    Returns a tidy table with ``gene``, ``cls``, ``quantity`` (K, Na, Cl, pump or gj),
+    ``detection``, ``cp10k`` and ``share``, where the shares of one quantity sum to 1.
+    Feed ``dict(zip(df.gene, df.share))`` to :class:`bioctrl.pharm.TissueContext`.
+
+    Genes detected in fewer than ``min_detection`` of cells are dropped: a transcript
+    seen in a handful of cells cannot be assumed to make a working channel.
+    """
+    expr = channel_expression(adata, layer=layer, gene_sets=gene_sets)
+    groups = groups or SHARE_GROUPS
+    cls_to_quantity = {c: q for q, cs in groups.items() for c in cs}
+    df = expr[expr.cls.isin(cls_to_quantity)].copy()
+    df["quantity"] = df.cls.map(cls_to_quantity)
+    df = df[(df.detection >= min_detection) & (df.cp10k > 0) & ~df.gene.isin(ACCESSORY_SUBUNITS)].copy()
+    df["share"] = df.groupby("quantity").cp10k.transform(lambda s: s / s.sum())
+    return df.sort_values(["quantity", "share"], ascending=[True, False]).reset_index(drop=True)
